@@ -1,0 +1,445 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>Analytics Portal</title>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@300;400;500;600&family=Syne:wght@700;800&display=swap" rel="stylesheet"/>
+
+  <!--
+    ══════════════════════════════════════════════════
+    MSAL loaded from jsDelivr CDN (more reliable)
+    ══════════════════════════════════════════════════
+  -->
+  <script src="https://cdn.jsdelivr.net/npm/@azure/msal-browser@3.10.0/lib/msal-browser.min.js"></script>
+
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    :root {
+      --bg: #0a0c10; --surface: #111318; --surface2: #181b22;
+      --border: rgba(255,255,255,0.07); --accent: #4f8ef7;
+      --text: #e8eaf0; --muted: #6b7280; --success: #22c55e;
+      --danger: #ef4444; --gradient: linear-gradient(135deg, #4f8ef7 0%, #7c3aed 100%);
+    }
+    html, body { height: 100%; background: var(--bg); color: var(--text); font-family: 'DM Sans', sans-serif; overflow: hidden; }
+
+    /* ── LOGIN ── */
+    #login-screen {
+      position: fixed; inset: 0; z-index: 100;
+      display: flex; align-items: center; justify-content: center;
+      background: var(--bg); transition: opacity 0.5s ease, transform 0.5s ease;
+    }
+    #login-screen.hidden { opacity: 0; transform: translateY(-20px); pointer-events: none; }
+    .login-glow {
+      position: absolute; width: 600px; height: 600px; border-radius: 50%;
+      background: radial-gradient(circle, rgba(79,142,247,0.10) 0%, transparent 70%);
+      top: 50%; left: 50%; transform: translate(-50%,-50%);
+      animation: pulse-glow 4s ease-in-out infinite alternate;
+    }
+    @keyframes pulse-glow { from{opacity:0.5} to{opacity:1} }
+    .login-card {
+      position: relative; z-index: 1; background: var(--surface);
+      border: 1px solid var(--border); border-radius: 24px;
+      padding: 52px 48px; width: 100%; max-width: 460px; text-align: center;
+      box-shadow: 0 40px 80px rgba(0,0,0,0.5), 0 0 0 1px rgba(79,142,247,0.08);
+      animation: card-in 0.6s cubic-bezier(0.16,1,0.3,1) both;
+    }
+    @keyframes card-in { from{opacity:0;transform:translateY(30px)} to{opacity:1;transform:translateY(0)} }
+    .login-logo { display:flex; align-items:center; justify-content:center; gap:12px; margin-bottom:40px; }
+    .logo-icon {
+      width:44px; height:44px; border-radius:12px;
+      background:var(--gradient); display:flex; align-items:center; justify-content:center;
+      font-size:20px; color:white; font-weight:800;
+    }
+    .logo-name { font-family:'Syne',sans-serif; font-size:24px; font-weight:800; }
+    .login-heading { font-family:'Syne',sans-serif; font-size:30px; font-weight:800; margin-bottom:8px; }
+    .login-sub { color:var(--muted); font-size:14px; margin-bottom:40px; line-height:1.6; }
+
+    .ms-login-btn {
+      display:flex; align-items:center; justify-content:center; gap:14px;
+      width:100%; padding:14px 20px; border-radius:12px;
+      background:white; color:#1a1a1a; border:none; cursor:pointer;
+      font-size:15px; font-weight:600; font-family:'DM Sans',sans-serif;
+      transition:all 0.2s; box-shadow:0 4px 24px rgba(0,0,0,0.3);
+    }
+    .ms-login-btn:hover { transform:translateY(-2px); box-shadow:0 8px 32px rgba(0,0,0,0.4); }
+    .ms-login-btn:active { transform:translateY(0); }
+    .ms-login-btn:disabled { opacity:0.6; cursor:not-allowed; transform:none; }
+    .ms-logo { width:22px; height:22px; flex-shrink:0; }
+
+    .spinner {
+      width:18px; height:18px; border:2px solid #ccc;
+      border-top-color:#1a1a1a; border-radius:50%;
+      animation:spin 0.7s linear infinite; flex-shrink:0;
+    }
+    @keyframes spin { to{transform:rotate(360deg)} }
+
+    .divider { display:flex; align-items:center; gap:14px; margin:28px 0; }
+    .divider::before,.divider::after { content:''; flex:1; height:1px; background:var(--border); }
+    .divider span { font-size:12px; color:var(--muted); }
+
+    .security-note {
+      display:flex; align-items:flex-start; gap:10px;
+      background:rgba(34,197,94,0.07); border:1px solid rgba(34,197,94,0.18);
+      border-radius:10px; padding:12px 16px; text-align:left;
+    }
+    .security-note span { font-size:12px; color:#86efac; line-height:1.6; }
+
+    .error-box {
+      background:rgba(239,68,68,0.08); border:1px solid rgba(239,68,68,0.25);
+      color:#fca5a5; border-radius:10px; padding:14px 16px;
+      font-size:12px; margin-top:16px; display:none; text-align:left; line-height:1.9;
+    }
+    .error-box.show { display:block; }
+    .error-box a { color:var(--accent); }
+    .error-box code {
+      background:rgba(255,255,255,0.08); padding:2px 6px;
+      border-radius:4px; font-size:11px; word-break:break-all; display:inline-block;
+    }
+
+    /* ── DASHBOARD ── */
+    #dashboard { display:none; flex-direction:column; height:100vh; }
+    #dashboard.visible { display:flex; animation:fade-in 0.5s ease both; }
+    @keyframes fade-in { from{opacity:0} to{opacity:1} }
+
+    .topbar {
+      display:flex; align-items:center; justify-content:space-between;
+      padding:0 24px; height:56px; flex-shrink:0;
+      background:var(--surface); border-bottom:1px solid var(--border); z-index:10;
+    }
+    .topbar-left { display:flex; align-items:center; gap:14px; }
+    .tb-logo { display:flex; align-items:center; gap:10px; }
+    .tb-logo .logo-icon { width:30px; height:30px; border-radius:8px; font-size:13px; }
+    .tb-logo .logo-name { font-family:'Syne',sans-serif; font-size:17px; font-weight:800; }
+    .tb-divider { width:1px; height:18px; background:var(--border); }
+    .tb-title { font-size:13px; color:var(--muted); }
+    .topbar-right { display:flex; align-items:center; gap:12px; }
+
+    .rls-badge {
+      display:flex; align-items:center; gap:6px;
+      background:rgba(34,197,94,0.08); border:1px solid rgba(34,197,94,0.2);
+      border-radius:50px; padding:4px 12px; font-size:12px; color:#86efac; font-weight:500;
+    }
+    .rls-dot { width:6px; height:6px; border-radius:50%; background:var(--success); animation:blink 2s ease infinite; }
+    @keyframes blink { 0%,100%{opacity:1} 50%{opacity:0.3} }
+
+    .user-chip {
+      display:flex; align-items:center; gap:9px;
+      background:var(--surface2); border:1px solid var(--border);
+      border-radius:50px; padding:4px 14px 4px 5px;
+    }
+    .avatar {
+      width:28px; height:28px; border-radius:50%;
+      background:var(--gradient); display:flex; align-items:center; justify-content:center;
+      font-size:11px; font-weight:700; color:white;
+    }
+    .user-info { display:flex; flex-direction:column; }
+    .user-name  { font-size:12px; font-weight:600; line-height:1.2; }
+    .user-email { font-size:10px; color:var(--muted); }
+
+    .logout-btn {
+      background:transparent; border:1px solid var(--border);
+      color:var(--muted); border-radius:8px; padding:5px 12px;
+      font-size:12px; cursor:pointer; font-family:'DM Sans',sans-serif; transition:all 0.2s;
+    }
+    .logout-btn:hover { border-color:var(--danger); color:var(--danger); background:rgba(239,68,68,0.05); }
+
+    .report-area { flex:1; display:flex; flex-direction:column; overflow:hidden; padding:20px; gap:12px; }
+    .report-bar  { display:flex; align-items:center; justify-content:space-between; flex-shrink:0; }
+    .report-title-block h2 { font-family:'Syne',sans-serif; font-size:20px; font-weight:800; }
+    .report-title-block p  { color:var(--muted); font-size:12px; margin-top:2px; }
+
+    .fullscreen-btn {
+      display:flex; align-items:center; gap:7px;
+      background:var(--surface); border:1px solid var(--border);
+      border-radius:8px; padding:7px 14px; font-size:13px; color:var(--text);
+      cursor:pointer; font-family:'DM Sans',sans-serif; transition:all 0.15s;
+    }
+    .fullscreen-btn:hover { border-color:rgba(79,142,247,0.4); color:var(--accent); }
+
+    .iframe-wrapper {
+      flex:1; position:relative; border-radius:14px; overflow:hidden;
+      border:1px solid var(--border); min-height:0; background:#fff;
+    }
+    #report-iframe {
+      position:absolute; top:0; left:0;
+      width:1140px; height:541.25px;
+      border:none; transform-origin:top left;
+    }
+  </style>
+</head>
+<body>
+
+<!-- ═══════ LOGIN ═══════ -->
+<div id="login-screen">
+  <div class="login-glow"></div>
+  <div class="login-card">
+    <div class="login-logo">
+      <div class="logo-icon">A</div>
+      <span class="logo-name">AnalyticsPortal</span>
+    </div>
+    <h1 class="login-heading">Sign in</h1>
+    <p class="login-sub">Access your Power BI reports using<br/>your company Microsoft account.</p>
+
+    <button class="ms-login-btn" id="ms-btn" onclick="signInMicrosoft()">
+      <svg class="ms-logo" viewBox="0 0 23 23" xmlns="http://www.w3.org/2000/svg">
+        <rect x="1"  y="1"  width="10" height="10" fill="#f25022"/>
+        <rect x="12" y="1"  width="10" height="10" fill="#7fba00"/>
+        <rect x="1"  y="12" width="10" height="10" fill="#00a4ef"/>
+        <rect x="12" y="12" width="10" height="10" fill="#ffb900"/>
+      </svg>
+      Sign in with Microsoft
+    </button>
+
+    <div class="error-box" id="error-box"></div>
+
+    <div class="divider"><span>secured by</span></div>
+    <div class="security-note">
+      <span>🔒</span>
+      <span>Microsoft Entra ID authentication. Only users in your organisation can sign in. RLS is enforced automatically by Power BI.</span>
+    </div>
+  </div>
+</div>
+
+<!-- ═══════ DASHBOARD ═══════ -->
+<div id="dashboard">
+  <div class="topbar">
+    <div class="topbar-left">
+      <div class="tb-logo">
+        <div class="logo-icon">A</div>
+        <span class="logo-name">AnalyticsPortal</span>
+      </div>
+      <div class="tb-divider"></div>
+      <span class="tb-title">Utkarsh_Betsys_Bikes</span>
+    </div>
+    <div class="topbar-right">
+      <div class="rls-badge"><span class="rls-dot"></span>RLS Active — Power BI Enforced</div>
+      <div class="user-chip">
+        <div class="avatar" id="user-avatar">U</div>
+        <div class="user-info">
+          <span class="user-name"  id="user-display-name">—</span>
+          <span class="user-email" id="user-email-label">—</span>
+        </div>
+      </div>
+      <button class="logout-btn" onclick="signOut()">Sign out</button>
+    </div>
+  </div>
+
+  <div class="report-area">
+    <div class="report-bar">
+      <div class="report-title-block">
+        <h2>Utkarsh_Betsys_Bikes</h2>
+        <p>Power BI Report · RLS enforced by your Microsoft identity</p>
+      </div>
+      <button class="fullscreen-btn" onclick="toggleFullscreen()">⛶ Fullscreen</button>
+    </div>
+    <div class="iframe-wrapper" id="iframe-wrapper">
+      <iframe
+        id="report-iframe"
+        title="Utkarsh_Betsys_Bikes"
+        src="https://app.powerbi.com/reportEmbed?reportId=a3f39ad9-1253-4a88-9492-58274cc36a96&autoAuth=true&ctid=3f490075-5020-4610-8ad9-2dd8534f2e41"
+        frameborder="0"
+        allowfullscreen="true"
+        allow="autoplay; fullscreen; clipboard-read; clipboard-write">
+      </iframe>
+    </div>
+  </div>
+</div>
+
+<script>
+  // ══════════════════════════════════════════════════════════════
+  //  ONLY CHANGE THIS: paste your Azure App Registration Client ID
+  // ══════════════════════════════════════════════════════════════
+  const CLIENT_ID = "e990a8c9-3d3f-4929-be3f-ed71e3a05435";
+  const TENANT_ID = "3f490075-5020-4610-8ad9-2dd8534f2e41";
+  const REDIRECT  = "https://127.0.0.1:5500/powerbi-portal.html";
+
+  // ── MSAL v3 config ──────────────────────────────────────────
+  const msalConfig = {
+    auth: {
+      clientId:    CLIENT_ID,
+      authority:   `https://login.microsoftonline.com/${TENANT_ID}`,
+      redirectUri: REDIRECT,
+      postLogoutRedirectUri: REDIRECT
+    },
+    cache: {
+      cacheLocation:        "sessionStorage",
+      storeAuthStateInCookie: true          // needed for some browsers
+    },
+    system: {
+      allowNativeBroker: false              // avoids broker errors in local dev
+    }
+  };
+
+  const loginRequest = { scopes: ["User.Read", "openid", "profile"] };
+
+  // ── Safe MSAL init ───────────────────────────────────────────
+  let pca = null;
+
+  async function initMsal() {
+    try {
+      pca = new msal.PublicClientApplication(msalConfig);
+      await pca.initialize();               // required in MSAL v3
+      return true;
+    } catch (e) {
+      showError("MSAL failed to initialise: " + e.message);
+      return false;
+    }
+  }
+
+  // ── On page load: handle redirect response ───────────────────
+  window.addEventListener("DOMContentLoaded", async () => {
+    const ok = await initMsal();
+    if (!ok) return;
+
+    try {
+      const resp = await pca.handleRedirectPromise();
+      if (resp && resp.account) {
+        loadDashboard(resp.account);
+        return;
+      }
+    } catch (e) {
+      showError("Redirect error: " + e.message);
+      return;
+    }
+
+    // Already signed in from a previous session?
+    const accounts = pca.getAllAccounts();
+    if (accounts.length > 0) {
+      loadDashboard(accounts[0]);
+    }
+
+    window.addEventListener("resize", scaleIframe);
+  });
+
+  // ── Sign In (popup → redirect fallback) ─────────────────────
+  async function signInMicrosoft() {
+    const err = document.getElementById("error-box");
+    err.classList.remove("show");
+
+    if (CLIENT_ID === "YOUR_CLIENT_ID_HERE") {
+      showError(`
+        <strong>⚙️ One step left — add your Client ID:</strong><br/><br/>
+        1. Go to <a href="https://portal.azure.com" target="_blank">portal.azure.com</a><br/>
+        2. Azure Active Directory → App registrations → your app<br/>
+        3. Copy the <strong>Application (client) ID</strong><br/>
+        4. Open this HTML file in VS Code<br/>
+        5. Find: <code>YOUR_CLIENT_ID_HERE</code> and replace it<br/><br/>
+        Make sure Redirect URI in Azure is set to:<br/>
+        <code>https://127.0.0.1:5500/powerbi-portal.html</code><br/>
+        under <strong>Single-page application (SPA)</strong> platform.
+      `);
+      return;
+    }
+
+    setBtnLoading(true);
+
+    try {
+      // Try popup first
+      const resp = await pca.loginPopup(loginRequest);
+      loadDashboard(resp.account);
+    } catch (popupErr) {
+      // If popup blocked or fails → use redirect
+      if (
+        popupErr.errorCode === "popup_window_error" ||
+        popupErr.errorCode === "empty_window_error" ||
+        popupErr.message?.includes("popup")
+      ) {
+        try {
+          await pca.loginRedirect(loginRequest);
+          // Page will reload after redirect — handled by handleRedirectPromise above
+        } catch (redirectErr) {
+          showError("Sign-in failed: " + redirectErr.message);
+          setBtnLoading(false);
+        }
+      } else if (popupErr.errorCode !== "user_cancelled") {
+        showError("Sign-in failed: " + popupErr.message);
+        setBtnLoading(false);
+      } else {
+        setBtnLoading(false); // user closed popup, just reset
+      }
+    }
+  }
+
+  // ── Load Dashboard ───────────────────────────────────────────
+  function loadDashboard(account) {
+    const name     = account.name || account.username || "User";
+    const email    = account.username || "";
+    const initials = name.split(" ").map(w => w[0]).join("").substring(0, 2).toUpperCase();
+
+    document.getElementById("user-display-name").textContent = name;
+    document.getElementById("user-email-label").textContent  = email;
+    document.getElementById("user-avatar").textContent       = initials;
+
+    const ls = document.getElementById("login-screen");
+    ls.classList.add("hidden");
+    setTimeout(() => { ls.style.display = "none"; }, 500);
+
+    const dash = document.getElementById("dashboard");
+    dash.classList.add("visible");
+
+    setTimeout(scaleIframe, 150);
+    window.addEventListener("resize", scaleIframe);
+  }
+
+  // ── Sign Out ─────────────────────────────────────────────────
+  async function signOut() {
+    if (!pca) { location.reload(); return; }
+    const accounts = pca.getAllAccounts();
+    const account  = accounts[0] || null;
+    try {
+      await pca.logoutPopup({ account, postLogoutRedirectUri: REDIRECT });
+    } catch {
+      try { await pca.logoutRedirect({ account, postLogoutRedirectUri: REDIRECT }); }
+      catch { location.reload(); }
+    }
+  }
+
+  // ── Scale iframe to fill wrapper ─────────────────────────────
+  function scaleIframe() {
+    const wrapper = document.getElementById("iframe-wrapper");
+    const iframe  = document.getElementById("report-iframe");
+    if (!wrapper || !iframe) return;
+    const ww = wrapper.clientWidth  || 800;
+    const wh = wrapper.clientHeight || 450;
+    const iw = 1140, ih = 541.25;
+    const scale = Math.min(ww / iw, wh / ih);
+    iframe.style.transform  = `scale(${scale})`;
+    iframe.style.marginLeft = ((ww - iw * scale) / 2) + "px";
+    iframe.style.marginTop  = ((wh - ih * scale) / 2) + "px";
+  }
+
+  // ── Fullscreen ───────────────────────────────────────────────
+  function toggleFullscreen() {
+    const el = document.getElementById("iframe-wrapper");
+    if (!document.fullscreenElement) el.requestFullscreen().catch(console.warn);
+    else document.exitFullscreen();
+  }
+  document.addEventListener("fullscreenchange", scaleIframe);
+
+  // ── Helpers ──────────────────────────────────────────────────
+  function showError(html) {
+    const el = document.getElementById("error-box");
+    el.innerHTML = html;
+    el.classList.add("show");
+  }
+
+  function setBtnLoading(loading) {
+    const btn = document.getElementById("ms-btn");
+    if (loading) {
+      btn.disabled = true;
+      btn.innerHTML = `<span class="spinner"></span> Signing in…`;
+    } else {
+      btn.disabled = false;
+      btn.innerHTML = `
+        <svg class="ms-logo" viewBox="0 0 23 23" xmlns="http://www.w3.org/2000/svg">
+          <rect x="1"  y="1"  width="10" height="10" fill="#f25022"/>
+          <rect x="12" y="1"  width="10" height="10" fill="#7fba00"/>
+          <rect x="1"  y="12" width="10" height="10" fill="#00a4ef"/>
+          <rect x="12" y="12" width="10" height="10" fill="#ffb900"/>
+        </svg>Sign in with Microsoft`;
+    }
+  }
+</script>
+</body>
+</html>
